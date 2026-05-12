@@ -76,3 +76,13 @@
 - `ResearchSessionCreateSerializer` validates GitHub repo URLs and trims/limits questions to 10-2000 chars.
 - Direct serializer imports require Django settings because they import models; verified with explicit `django.setup()`.
 - Step 10 verification passed: serializers import successfully after Django setup, and `python manage.py check` reports no issues.
+- Step 11 completed per `AGENT.md`.
+- Replaced scaffold `research/views.py` with DRF `APIView` classes for session create/list, session detail, session findings, repo list/detail, and repo sessions.
+- Session creation validates request input, normalizes GitHub URL, checks 60-second idempotency for pending/running duplicates, fetches GitHub metadata, creates/updates `Repository`, creates `ResearchSession`, dispatches `run_research_session.delay`, stores task ID, and returns 202 with `poll_url`.
+- Repository access failures return a structured 400 response.
+- Added `tests/test_api_views.py` with mocked GitHub metadata and mocked Celery dispatch so API view tests do not hit network or require a worker.
+- Step 12 also completed because API tests require route wiring.
+- Added `research/urls.py` and included it under `/api/` in `codesage/urls.py`.
+- API tests first failed in the default sandbox due to the known localhost Postgres restriction, then passed with escalated pytest.
+- Focused verification passed: `pytest tests/test_tools.py tests/test_db_tools.py tests/test_api_views.py -v` reported 13 passed.
+- `python manage.py check` still reports no issues.
