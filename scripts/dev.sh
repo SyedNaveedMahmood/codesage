@@ -4,6 +4,9 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+LOG_FILE="$ROOT_DIR/output.txt"
+exec > >(tee "$LOG_FILE") 2>&1
+
 POSTGRES_CONTAINER="codesage-postgres"
 REDIS_CONTAINER="codesage-redis"
 POSTGRES_IMAGE="postgres:16-alpine"
@@ -14,6 +17,8 @@ MODE="${1:-run}"
 log() {
   printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"
 }
+
+log "Writing terminal output to $LOG_FILE"
 
 container_exists() {
   docker inspect "$1" >/dev/null 2>&1
