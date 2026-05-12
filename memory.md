@@ -1,0 +1,46 @@
+# Memory
+
+## 2026-05-12
+- Read the project implementation guide files: `AGENT.md`, `PRD.md`, `TRD.md`, `BACKEND_SCHEMA.md`, `PROGRAM_FLOW.md`, `README.md`, `DECISIONS.md`, `FREE_APIS_GUIDE.md`, and `UIUX_DESIGN_BRIEF.md`.
+- Confirmed implementation constraints: Django 5.x + DRF, PostgreSQL through Django ORM, Celery + Redis, Gemini 2.0 Flash through `google-generativeai`, PyGithub/Git for GitHub access, and all secrets from `.env`.
+- Added `.env` to `.gitignore` so local secrets are not tracked.
+- Created this file to track Codex session notes across future work.
+- Step 1 started per `AGENT.md`.
+- Added `requirements.txt` with Django/DRF/Celery/Redis/Gemini/PyGithub/GitPython/decouple/PostgreSQL/tiktoken/Pydantic/pytest dependencies.
+- Initial dependency install resolved Django 6.0.5 from `django>=5.0`; corrected the requirement to `django>=5.0,<6.0` to satisfy the Django 5.x constraint and installed Django 5.2.14.
+- Created Django project scaffold with `django-admin startproject codesage .` and app scaffold with `python manage.py startapp research`.
+- Created required directories: `agent/tools`, `scripts`, and `tests`.
+- Added Celery bootstrap in `codesage/celery.py` and exposed `celery_app` from `codesage/__init__.py`.
+- Added package markers for `agent` and `agent.tools`.
+- Expanded `.gitignore` for Python cache files.
+- Step 1 gate passed: `python manage.py check` reported no issues.
+- Step 2 completed per `AGENT.md`.
+- Updated `codesage/settings.py` to load config from `.env` via `python-decouple`.
+- Added `rest_framework` and `research` to `INSTALLED_APPS`.
+- Replaced scaffold SQLite configuration with PostgreSQL settings using `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT`.
+- Added Celery Redis configuration, JSON serializers, task limits, and worker concurrency.
+- Added DRF page-number pagination defaults.
+- Added project constants from environment: `GEMINI_API_KEY`, `GITHUB_TOKEN`, `REPO_CLONE_DIR`, `MAX_AGENT_STEPS`, and `TOKEN_BUDGET`.
+- Confirmed `.env` has `GEMINI_API_KEY` set without exposing the value.
+- Step 2 gate passed: `python manage.py check --database default` reported no issues.
+- Step 3 completed per `AGENT.md`.
+- Implemented `Repository`, `ResearchSession`, `Finding`, and `ToolCallLog` in `research/models.py` using UUID primary keys, schema fields, `TextChoices`, JSON fields, helper properties, `__str__` methods, ordering, and indexes from `BACKEND_SCHEMA.md`.
+- Added `post_save` receivers in `research/models.py` to increment `Repository.session_count` when a `ResearchSession` is created and `Repository.total_findings` when a `Finding` is created.
+- Generated `research/migrations/0001_initial.py` with `python manage.py makemigrations research`.
+- Added `docker-compose.yml` for local Postgres 16 and Redis, matching the free local dev setup in the guide.
+- Started Docker containers manually because `docker compose` is not available: `codesage-postgres` on port 5432 and `codesage-redis` on port 6379.
+- Docker image pulls were slow/stalled for a while, but both `postgres:16-alpine` and `redis:alpine` eventually downloaded and containers started.
+- Applying migrations inside the default sandbox could not connect to localhost Postgres; reran Django DB commands with escalated permissions to reach the local container.
+- Applied all migrations with `python manage.py migrate`.
+- Step 3 gate passed: `python manage.py shell -c "from research.models import Repository; print(Repository.objects.count())"` printed `0`.
+- Step 4 completed per `AGENT.md`.
+- Added `agent/github_client.py` with `GitHubClient`.
+- Implemented GitHub URL normalization/parsing, GitHub API metadata fetching through PyGithub, and clone/reuse/refresh behavior under `settings.REPO_CLONE_DIR`.
+- Added a default `DJANGO_SETTINGS_MODULE` inside `agent/github_client.py` so the standalone Step 4 gate can instantiate the client outside `manage.py`.
+- Step 4 gate passed: `python -c "from agent.github_client import GitHubClient; c = GitHubClient(); print(c.parse_repo_url('https://github.com/tiangolo/fastapi'))"` printed `('tiangolo', 'fastapi')`.
+- Step 5 completed per `AGENT.md`.
+- Added `agent/tools/registry.py` with `TOOL_SCHEMAS` for `list_files`, `read_file`, `search_code`, `get_file_summary`, `get_repo_structure`, `get_prior_findings`, `save_finding`, `list_past_sessions`, `get_visited_files`, and `final_answer`.
+- Built `GEMINI_TOOLS` as a `genai.protos.Tool` with `FunctionDeclaration` entries for Gemini native function calling.
+- The installed `google-generativeai` package emits a deprecation warning but still exposes the `genai.protos` API required by the implementation guide.
+- Direct proto construction rejected lowercase JSON Schema types, so `registry.py` keeps readable lowercase schemas and converts them to Gemini's uppercase enum names before creating `FunctionDeclaration` objects.
+- Step 5 verification passed: importing `agent.tools.registry` produced 10 schemas, 10 Gemini function declarations, and the final declaration name `final_answer`.
