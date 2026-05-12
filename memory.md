@@ -51,3 +51,28 @@
 - Added `tests/test_tools.py` using a local temporary sample repo so code-tool verification does not depend on GitHub cloning or network access.
 - Initial test run had one bad expectation: `list_files(..., "*.py")` correctly includes `__init__.py`, so the expected count was updated from 2 to 3.
 - Step 6 verification passed: `pytest tests/test_tools.py -v` reported 6 passed.
+- Step 7 completed per `AGENT.md`.
+- Added `agent/tools/db_tools.py` with `save_finding`, `get_prior_findings`, `list_past_sessions`, `get_visited_files`, and `log_tool_call`.
+- `save_finding` assigns the next sequence number within a session and stores both session and repo FKs.
+- `get_prior_findings` excludes the current session and returns top findings ordered by relevance.
+- `get_visited_files` derives unique read paths from `ToolCallLog` rows with `tool_name='read_file'`.
+- Added `tests/test_db_tools.py` covering finding persistence, prior findings, past sessions, tool-call logging, and visited-file derivation.
+- Running DB tests inside the default sandbox could not connect to local Postgres; reran with escalated permissions.
+- Step 7 verification passed: `pytest tests/test_db_tools.py -v` reported 4 passed.
+- Step 8 completed per `AGENT.md`.
+- Added `agent/core.py` with `ResearchAgent`, Gemini model setup, prior-knowledge prompt construction, tool dispatch, duplicate tool-call guard, tool-call logging, session counters, token budget tracking, final-answer persistence, and forced summary fallback.
+- Added standalone import support in `agent/core.py` by setting `DJANGO_SETTINGS_MODULE` and calling `django.setup()` only when Django apps are not loaded, so the guide's direct import gate works.
+- The Gemini SDK still emits the known `google-generativeai` deprecation warning on import.
+- Step 8 gate passed: `python -c "from agent.core import ResearchAgent; print('ok')"` printed `ok`.
+- Step 9 completed per `AGENT.md`.
+- Added `research/tasks.py` with Celery task `run_research_session`.
+- The task loads the session with repo, marks it running, stores Celery task ID, invokes `ResearchAgent`, marks completion, updates `repo.last_analyzed_at`, handles `SoftTimeLimitExceeded`, and persists failure errors.
+- Step 9 import check passed: `python -c "from research.tasks import run_research_session; print(run_research_session.name)"` printed `research.tasks.run_research_session`.
+- `python manage.py check` still reports no issues.
+- Step 10 completed per `AGENT.md`.
+- Added `research/serializers.py` with `RepositorySerializer`, `FindingSerializer`, `ToolCallLogSerializer`, `ResearchSessionListSerializer`, `ResearchSessionDetailSerializer`, and `ResearchSessionCreateSerializer`.
+- Session detail responses expose `session_id`, nested repo, `answer`, `references`, nested findings/tool calls, metadata, progress for pending/running sessions, timing, and errors.
+- `ToolCallLogSerializer` excludes `output_full`.
+- `ResearchSessionCreateSerializer` validates GitHub repo URLs and trims/limits questions to 10-2000 chars.
+- Direct serializer imports require Django settings because they import models; verified with explicit `django.setup()`.
+- Step 10 verification passed: serializers import successfully after Django setup, and `python manage.py check` reports no issues.
