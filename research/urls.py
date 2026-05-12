@@ -4,6 +4,7 @@ from research import views
 
 
 urlpatterns = [
+    path("", views.APIRootView.as_view(), name="api-root"),
     path("sessions/", views.SessionCreateView.as_view(), name="session-create"),
     path("sessions/<uuid:session_id>/", views.SessionDetailView.as_view(), name="session-detail"),
     path(

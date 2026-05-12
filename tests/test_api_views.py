@@ -11,6 +11,21 @@ def api_client():
     return APIClient()
 
 
+def test_api_root(api_client):
+    response = api_client.get("/api/")
+
+    assert response.status_code == 200
+    assert response.data["name"] == "CodeSage API"
+    assert response.data["endpoints"]["sessions"] == "/api/sessions/"
+
+
+def test_home_redirects_to_api(api_client):
+    response = api_client.get("/")
+
+    assert response.status_code == 302
+    assert response["Location"] == "/api/"
+
+
 @pytest.mark.django_db
 def test_session_create_queues_task(api_client):
     metadata = {

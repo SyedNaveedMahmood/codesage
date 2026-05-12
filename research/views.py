@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.shortcuts import redirect
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
@@ -15,6 +16,28 @@ from research.serializers import (
     ResearchSessionListSerializer,
 )
 from research.tasks import run_research_session
+
+
+def home_redirect(request):
+    return redirect("/api/")
+
+
+class APIRootView(APIView):
+    def get(self, request):
+        return Response(
+            {
+                "name": "CodeSage API",
+                "endpoints": {
+                    "sessions": "/api/sessions/",
+                    "repos": "/api/repos/",
+                    "session_detail": "/api/sessions/{session_id}/",
+                    "session_findings": "/api/sessions/{session_id}/findings/",
+                    "repo_detail": "/api/repos/{repo_id}/",
+                    "repo_sessions": "/api/repos/{repo_id}/sessions/",
+                    "admin": "/admin/",
+                },
+            }
+        )
 
 
 class SessionCreateView(APIView):
