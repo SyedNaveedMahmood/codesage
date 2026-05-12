@@ -11,6 +11,8 @@ POSTGRES_CONTAINER="codesage-postgres"
 REDIS_CONTAINER="codesage-redis"
 POSTGRES_IMAGE="postgres:16-alpine"
 REDIS_IMAGE="redis:alpine"
+HOST="127.0.0.1"
+PORT="${CODESAGE_PORT:-8000}"
 
 MODE="${1:-run}"
 
@@ -26,6 +28,33 @@ container_exists() {
 
 container_running() {
   [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null || true)" = "true" ]
+}
+
+port_in_use() {
+  python - "$HOST" "$PORT" <<'PY'
+import socket
+import sys
+
+host = sys.argv[1]
+port = int(sys.argv[2])
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    sock.settimeout(0.25)
+    sys.exit(0 if sock.connect_ex((host, port)) == 0 else 1)
+PY
+}
+
+ensure_port_available() {
+  if port_in_use; then
+    cat >&2 <<EOF
+Port $PORT is already in use.
+
+Fix options:
+  1. Stop the existing Django/server process using port $PORT, then rerun this script.
+  2. Run on another port: CODESAGE_PORT=8001 ./scripts/dev.sh $MODE
+
+EOF
+    return 1
+  fi
 }
 
 ensure_postgres() {
@@ -100,6 +129,9 @@ Usage:
   ./scripts/dev.sh test     Start infrastructure, migrate, and run tests
   ./scripts/dev.sh seed     Start services and run scripts/seed_data.py
 
+Environment:
+  CODESAGE_PORT=8001        Run Django on another port
+
 Open:
   http://127.0.0.1:8000/
   http://127.0.0.1:8000/api/
@@ -135,23 +167,30 @@ fi
 
 trap cleanup EXIT INT TERM
 
+ensure_port_available
+
 log "Starting Celery worker"
 celery -A codesage worker -l info &
 CELERY_PID=$!
 
 log "Starting Django server"
-python manage.py runserver 127.0.0.1:8000 &
+python manage.py runserver "$HOST:$PORT" &
 DJANGO_PID=$!
 
 sleep 3
 
+if ! kill -0 "$DJANGO_PID" >/dev/null 2>&1; then
+  echo "Django server failed to start. See $LOG_FILE for details." >&2
+  exit 1
+fi
+
 if [ "$MODE" = "seed" ]; then
   log "Running seed script"
-  python scripts/seed_data.py
+  CODESAGE_API_BASE_URL="http://$HOST:$PORT/api" python scripts/seed_data.py
   log "Seed run finished. Services are still running; press Ctrl-C to stop."
 else
   log "Project is running"
-  log "Open http://127.0.0.1:8000/ or http://127.0.0.1:8000/api/"
+  log "Open http://$HOST:$PORT/ or http://$HOST:$PORT/api/"
 fi
 
 wait "$DJANGO_PID"

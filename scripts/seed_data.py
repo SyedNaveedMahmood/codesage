@@ -36,10 +36,22 @@ SESSIONS = [
 ]
 
 
+def raise_with_body(response: requests.Response):
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        print(f"HTTP {response.status_code} from {response.url}")
+        try:
+            print(response.json())
+        except ValueError:
+            print(response.text)
+        raise exc
+
+
 def poll_until_done(session_id: str, timeout: int = 300) -> dict:
     for _ in range(timeout // 5):
         response = requests.get(f"{BASE_URL}/sessions/{session_id}/", timeout=15)
-        response.raise_for_status()
+        raise_with_body(response)
         data = response.json()
         if data["status"] in ("complete", "failed"):
             return data
@@ -55,7 +67,7 @@ def main():
         print(f"Q: {payload['question']}")
 
         response = requests.post(f"{BASE_URL}/sessions/", json=payload, timeout=30)
-        response.raise_for_status()
+        raise_with_body(response)
         data = response.json()
         session_id = data.get("session_id")
         print(f"Session ID: {session_id} | Status: {data.get('status')}")
