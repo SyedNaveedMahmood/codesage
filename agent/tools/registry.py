@@ -1,28 +1,4 @@
-import google.generativeai as genai
-
-
-TYPE_MAP = {
-    "object": "OBJECT",
-    "string": "STRING",
-    "integer": "INTEGER",
-    "number": "NUMBER",
-    "array": "ARRAY",
-    "boolean": "BOOLEAN",
-}
-
-
-def _to_gemini_schema(value):
-    if isinstance(value, dict):
-        converted = {}
-        for key, item in value.items():
-            if key == "type" and isinstance(item, str):
-                converted[key] = TYPE_MAP.get(item, item)
-            else:
-                converted[key] = _to_gemini_schema(item)
-        return converted
-    if isinstance(value, list):
-        return [_to_gemini_schema(item) for item in value]
-    return value
+from google.genai import types
 
 
 TOOL_SCHEMAS = [
@@ -196,9 +172,13 @@ TOOL_SCHEMAS = [
 
 
 GEMINI_TOOLS = [
-    genai.protos.Tool(
+    types.Tool(
         function_declarations=[
-            genai.protos.FunctionDeclaration(**_to_gemini_schema(tool))
+            types.FunctionDeclaration(
+                name=tool["name"],
+                description=tool["description"],
+                parameters_json_schema=tool["parameters"],
+            )
             for tool in TOOL_SCHEMAS
         ]
     )

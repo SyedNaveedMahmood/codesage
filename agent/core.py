@@ -5,9 +5,10 @@ import time
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "codesage.settings")
 
 import django
-import google.generativeai as genai
-from django.conf import settings
 from django.apps import apps
+from django.conf import settings
+from google import genai
+from google.genai import types
 
 if not apps.ready:
     django.setup()
@@ -46,19 +47,19 @@ class ResearchAgent:
         self.visited_tools = {}
         self.step = 0
         self._soft_warning_injected = False
-
-        genai.configure(api_key=settings.GEMINI_API_KEY)
-        self.model = genai.GenerativeModel(
-            model_name="gemini-2.0-flash",
-            tools=GEMINI_TOOLS,
-        )
+        self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
     def run(self) -> str:
         """Main agentic loop. Called by the Celery task."""
         client = GitHubClient()
         self.repo_path = client.clone_or_refresh(self.session.repo.url)
         system_prompt = self._build_system_prompt()
-        messages = [{"role": "user", "parts": [self.session.question]}]
+        messages = [
+            types.Content(
+                role="user",
+                parts=[types.Part.from_text(text=self.session.question)],
+            )
+        ]
 
         while self.step < self.MAX_STEPS:
             response = self._call_llm(messages, system_prompt)
@@ -67,25 +68,29 @@ class ResearchAgent:
                 if self.session.total_tool_calls >= 2:
                     self._persist_final_answer(final)
                     return final.get("answer", "")
-                messages.append({"role": "model", "parts": response.candidates[0].content.parts})
+                messages.append(response.candidates[0].content)
                 messages.append(
-                    {
-                        "role": "user",
-                        "parts": [
-                            "[SYSTEM] final_answer cannot be accepted yet. Make at least "
-                            "2 substantive tool calls before final_answer."
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_text(
+                                text=(
+                                    "[SYSTEM] final_answer cannot be accepted yet. Make at least "
+                                    "2 substantive tool calls before final_answer."
+                                )
+                            )
                         ],
-                    }
+                    )
                 )
                 self.step += 1
                 self._check_budget(messages)
                 continue
 
             tool_results = self._process_tool_calls(response)
-            messages.append({"role": "model", "parts": response.candidates[0].content.parts})
+            messages.append(response.candidates[0].content)
             if self._soft_warning_injected:
                 tool_results.append(
-                    genai.protos.Part(
+                    types.Part.from_text(
                         text=(
                             "[SYSTEM] Token budget is 75% used. Prioritize synthesis and "
                             "call final_answer soon."
@@ -93,7 +98,7 @@ class ResearchAgent:
                     )
                 )
                 self._soft_warning_injected = False
-            messages.append({"role": "user", "parts": tool_results})
+            messages.append(types.Content(role="tool", parts=tool_results))
 
             self.step += 1
             self._check_budget(messages)
@@ -150,16 +155,17 @@ INSTRUCTIONS:
     def _call_llm(self, messages, system_prompt):
         for attempt in range(3):
             try:
-                model = genai.GenerativeModel(
-                    model_name="gemini-2.0-flash",
-                    tools=GEMINI_TOOLS,
-                    system_instruction=system_prompt,
-                )
-                return model.generate_content(
-                    messages,
-                    generation_config=genai.GenerationConfig(
+                return self.client.models.generate_content(
+                    model="gemini-2.0-flash",
+                    contents=messages,
+                    config=types.GenerateContentConfig(
+                        tools=GEMINI_TOOLS,
+                        system_instruction=system_prompt,
                         temperature=0.1,
                         max_output_tokens=2048,
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                            disable=True
+                        ),
                     ),
                 )
             except Exception as exc:
@@ -225,11 +231,9 @@ INSTRUCTIONS:
         return results
 
     def _tool_response(self, tool_name: str, result: dict):
-        return genai.protos.Part(
-            function_response=genai.protos.FunctionResponse(
-                name=tool_name,
-                response=result,
-            )
+        return types.Part.from_function_response(
+            name=tool_name,
+            response=result,
         )
 
     def _dispatch_tool(self, tool_name: str, args: dict) -> dict:
@@ -269,14 +273,18 @@ INSTRUCTIONS:
 
     def _force_summarize(self, messages, system_prompt) -> str:
         messages.append(
-            {
-                "role": "user",
-                "parts": [
-                    "[SYSTEM] You have reached the step limit. Based on everything found so far, "
-                    "call final_answer immediately with your best answer. Do not make more "
-                    "exploratory tool calls."
+            types.Content(
+                role="user",
+                parts=[
+                    types.Part.from_text(
+                        text=(
+                            "[SYSTEM] You have reached the step limit. Based on everything found so far, "
+                            "call final_answer immediately with your best answer. Do not make more "
+                            "exploratory tool calls."
+                        )
+                    )
                 ],
-            }
+            )
         )
         response = self._call_llm(messages, system_prompt)
         final = self._extract_final_answer(response)
