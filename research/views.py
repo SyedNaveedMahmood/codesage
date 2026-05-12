@@ -1,6 +1,5 @@
 from datetime import timedelta
 
-from django.shortcuts import redirect
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
@@ -16,10 +15,6 @@ from research.serializers import (
     ResearchSessionListSerializer,
 )
 from research.tasks import run_research_session
-
-
-def home_redirect(request):
-    return redirect("/api/")
 
 
 class APIRootView(APIView):

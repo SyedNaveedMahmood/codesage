@@ -19,11 +19,11 @@ def test_api_root(api_client):
     assert response.data["endpoints"]["sessions"] == "/api/sessions/"
 
 
-def test_home_redirects_to_api(api_client):
+def test_home_returns_api_root(api_client):
     response = api_client.get("/")
 
-    assert response.status_code == 302
-    assert response["Location"] == "/api/"
+    assert response.status_code == 200
+    assert response.data["name"] == "CodeSage API"
 
 
 @pytest.mark.django_db
