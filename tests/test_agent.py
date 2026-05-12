@@ -69,7 +69,9 @@ def test_persist_final_answer(session):
     assert session.primary_references[0]["file_path"] == "app/core.py"
 
 
-def test_run_returns_final_answer_without_tools(tmp_path: Path, session):
+def test_run_returns_final_answer_after_minimum_tool_calls(tmp_path: Path, session):
+    session.total_tool_calls = 2
+    session.save(update_fields=["total_tool_calls"])
     function_call = Mock()
     function_call.name = "final_answer"
     function_call.args = {
@@ -93,3 +95,31 @@ def test_run_returns_final_answer_without_tools(tmp_path: Path, session):
     assert result == "Final answer"
     assert session.final_answer == "Final answer"
     assert session.answer_confidence == "medium"
+
+
+def test_run_rejects_final_answer_before_two_tool_calls(tmp_path: Path, session):
+    function_call = Mock()
+    function_call.name = "final_answer"
+    function_call.args = {
+        "answer": "Too early",
+        "confidence": "low",
+        "references": [],
+    }
+    part = Mock()
+    part.function_call = function_call
+    response = Mock()
+    response.candidates = [Mock(content=Mock(parts=[part]))]
+
+    with patch("agent.core.GitHubClient.clone_or_refresh", return_value=tmp_path), patch.object(
+        ResearchAgent,
+        "_call_llm",
+        return_value=response,
+    ):
+        agent = ResearchAgent(session)
+        agent.MAX_STEPS = 1
+        result = agent.run()
+
+    session.refresh_from_db()
+    assert result == "Too early"
+    assert session.final_answer == "Too early"
+    assert session.answer_confidence == "low"

@@ -64,8 +64,22 @@ class ResearchAgent:
             response = self._call_llm(messages, system_prompt)
             final = self._extract_final_answer(response)
             if final:
-                self._persist_final_answer(final)
-                return final.get("answer", "")
+                if self.session.total_tool_calls >= 2:
+                    self._persist_final_answer(final)
+                    return final.get("answer", "")
+                messages.append({"role": "model", "parts": response.candidates[0].content.parts})
+                messages.append(
+                    {
+                        "role": "user",
+                        "parts": [
+                            "[SYSTEM] final_answer cannot be accepted yet. Make at least "
+                            "2 substantive tool calls before final_answer."
+                        ],
+                    }
+                )
+                self.step += 1
+                self._check_budget(messages)
+                continue
 
             tool_results = self._process_tool_calls(response)
             messages.append({"role": "model", "parts": response.candidates[0].content.parts})

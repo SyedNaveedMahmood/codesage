@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -15,6 +16,16 @@ from research.serializers import (
     ResearchSessionListSerializer,
 )
 from research.tasks import run_research_session
+
+
+def paginated_response(request, queryset, serializer_class):
+    paginator = PageNumberPagination()
+    page = paginator.paginate_queryset(queryset, request)
+    if page is not None:
+        serializer = serializer_class(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
+    serializer = serializer_class(queryset, many=True)
+    return Response(serializer.data)
 
 
 class APIRootView(APIView):
@@ -104,8 +115,7 @@ class SessionCreateView(APIView):
 
     def get(self, request):
         sessions = ResearchSession.objects.select_related("repo").all()
-        serializer = ResearchSessionListSerializer(sessions, many=True)
-        return Response(serializer.data)
+        return paginated_response(request, sessions, ResearchSessionListSerializer)
 
 
 class SessionDetailView(APIView):
@@ -129,7 +139,7 @@ class SessionFindingsView(APIView):
 class RepositoryListView(APIView):
     def get(self, request):
         repos = Repository.objects.all()
-        return Response(RepositorySerializer(repos, many=True).data)
+        return paginated_response(request, repos, RepositorySerializer)
 
 
 class RepositoryDetailView(APIView):
@@ -147,5 +157,5 @@ class RepoSessionsView(APIView):
             repo = Repository.objects.get(id=repo_id)
         except Repository.DoesNotExist:
             return Response({"error": "Repository not found"}, status=status.HTTP_404_NOT_FOUND)
-        serializer = ResearchSessionListSerializer(repo.sessions.select_related("repo").all(), many=True)
-        return Response(serializer.data)
+        sessions = repo.sessions.select_related("repo").all()
+        return paginated_response(request, sessions, ResearchSessionListSerializer)

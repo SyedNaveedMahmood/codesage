@@ -76,7 +76,7 @@ def test_repo_sessions(api_client):
     response = api_client.get(f"/api/repos/{repo.id}/sessions/")
 
     assert response.status_code == 200
-    assert response.data[0]["question"] == "Where is the API?"
+    assert response.data["results"][0]["question"] == "Where is the API?"
 
 
 @pytest.mark.django_db
@@ -149,6 +149,6 @@ def test_repo_list_and_detail(api_client):
     detail_response = api_client.get(f"/api/repos/{repo.id}/")
 
     assert list_response.status_code == 200
-    assert list_response.data[0]["full_name"] == "example/project"
+    assert list_response.data["results"][0]["full_name"] == "example/project"
     assert detail_response.status_code == 200
     assert detail_response.data["primary_language"] == "Python"
