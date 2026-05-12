@@ -44,3 +44,10 @@
 - The installed `google-generativeai` package emits a deprecation warning but still exposes the `genai.protos` API required by the implementation guide.
 - Direct proto construction rejected lowercase JSON Schema types, so `registry.py` keeps readable lowercase schemas and converts them to Gemini's uppercase enum names before creating `FunctionDeclaration` objects.
 - Step 5 verification passed: importing `agent.tools.registry` produced 10 schemas, 10 Gemini function declarations, and the final declaration name `final_answer`.
+- Step 6 completed per `AGENT.md`.
+- Added `agent/tools/code_tools.py` with `list_files`, `read_file`, `search_code`, `get_file_summary`, and `get_repo_structure`.
+- Implemented safe path resolution with traversal protection, hidden/cache directory skips, direct directory listing with glob filtering, chunked UTF-8 file reads with replacement errors, grep-based search with context, AST parsing with regex fallback, and a two-level formatted repository tree.
+- Added `pytest.ini` with `DJANGO_SETTINGS_MODULE = codesage.settings`.
+- Added `tests/test_tools.py` using a local temporary sample repo so code-tool verification does not depend on GitHub cloning or network access.
+- Initial test run had one bad expectation: `list_files(..., "*.py")` correctly includes `__init__.py`, so the expected count was updated from 2 to 3.
+- Step 6 verification passed: `pytest tests/test_tools.py -v` reported 6 passed.

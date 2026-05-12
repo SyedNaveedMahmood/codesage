@@ -39,9 +39,10 @@ def sample_repo(tmp_path: Path) -> Path:
 def test_list_files(sample_repo):
     result = list_files(sample_repo, "package", "*.py")
 
-    assert result["total_count"] == 2
+    assert result["total_count"] == 3
     assert "package/module.py" in result["files"]
     assert "package/large.py" in result["files"]
+    assert "package/__init__.py" in result["files"]
 
 
 def test_read_file_chunks_large_file(sample_repo):
