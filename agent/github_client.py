@@ -32,14 +32,23 @@ class GitHubClient:
         owner, name = self.parse_repo_url(repo_url)
         repo = self.gh.get_repo(f"{owner}/{name}")
         languages = repo.get_languages()
-        total = sum(languages.values()) or 1
+        numeric_languages = {}
+        for language, count in languages.items():
+            try:
+                numeric_languages[language] = int(count)
+            except (TypeError, ValueError):
+                continue
+
+        total = sum(numeric_languages.values()) or 1
         return {
             "name": repo.name,
             "owner": owner,
             "default_branch": repo.default_branch,
             "primary_language": repo.language or "",
-            "language_breakdown": {k: round(v / total * 100, 1) for k, v in languages.items()},
-            "stars": repo.stargazers_count,
+            "language_breakdown": {
+                k: round(v / total * 100, 1) for k, v in numeric_languages.items()
+            },
+            "stars": int(repo.stargazers_count or 0),
             "description": repo.description or "",
         }
 

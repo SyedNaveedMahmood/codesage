@@ -7,8 +7,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "codesage.settings")
 import django
 from django.apps import apps
 from django.conf import settings
-from google import genai
-from google.genai import types
+from groq import Groq
 
 if not apps.ready:
     django.setup()
@@ -28,7 +27,7 @@ from agent.tools.db_tools import (
     log_tool_call,
     save_finding,
 )
-from agent.tools.registry import GEMINI_TOOLS
+from agent.tools.registry import TOOL_SCHEMAS
 from research.models import Finding, ResearchSession
 
 
@@ -47,7 +46,7 @@ class ResearchAgent:
         self.visited_tools = {}
         self.step = 0
         self._soft_warning_injected = False
-        self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        self.client = Groq(api_key=settings.GROQ_API_KEY)
 
     def run(self) -> str:
         """Main agentic loop. Called by the Celery task."""
@@ -55,55 +54,57 @@ class ResearchAgent:
         self.repo_path = client.clone_or_refresh(self.session.repo.url)
         system_prompt = self._build_system_prompt()
         messages = [
-            types.Content(
-                role="user",
-                parts=[types.Part.from_text(text=self.session.question)],
-            )
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": self.session.question},
         ]
 
         while self.step < self.MAX_STEPS:
-            response = self._call_llm(messages, system_prompt)
+            messages = self._trim_messages(messages)
+            response = self._call_llm(messages)
             final = self._extract_final_answer(response)
             if final:
                 if self.session.total_tool_calls >= 2:
                     self._persist_final_answer(final)
                     return final.get("answer", "")
-                messages.append(response.candidates[0].content)
+
+                messages.append(self._assistant_message_from_response(response))
                 messages.append(
-                    types.Content(
-                        role="user",
-                        parts=[
-                            types.Part.from_text(
-                                text=(
-                                    "[SYSTEM] final_answer cannot be accepted yet. Make at least "
-                                    "2 substantive tool calls before final_answer."
-                                )
-                            )
-                        ],
-                    )
+                    {
+                        "role": "user",
+                        "content": (
+                            "[SYSTEM] final_answer cannot be accepted yet. Make at least "
+                            "2 substantive tool calls before final_answer."
+                        ),
+                    }
                 )
                 self.step += 1
                 self._check_budget(messages)
                 continue
 
             tool_results = self._process_tool_calls(response)
-            messages.append(response.candidates[0].content)
+            messages.append(self._assistant_message_from_response(response))
             if self._soft_warning_injected:
                 tool_results.append(
-                    types.Part.from_text(
-                        text=(
-                            "[SYSTEM] Token budget is 75% used. Prioritize synthesis and "
-                            "call final_answer soon."
-                        )
-                    )
+                    {
+                        "tool_call_id": "__system_warning__",
+                        "role": "tool",
+                        "content": json.dumps(
+                            {
+                                "warning": (
+                                    "Token budget is 75% used. Prioritize synthesis and "
+                                    "call final_answer soon."
+                                )
+                            }
+                        ),
+                    }
                 )
                 self._soft_warning_injected = False
-            messages.append(types.Content(role="tool", parts=tool_results))
+            messages.extend(tool_results)
 
             self.step += 1
             self._check_budget(messages)
 
-        return self._force_summarize(messages, system_prompt)
+        return self._force_summarize(messages)
 
     def _build_system_prompt(self) -> str:
         repo = self.session.repo
@@ -152,49 +153,80 @@ INSTRUCTIONS:
 7. Be specific: reference exact file paths, function names, and line numbers.
 """
 
-    def _call_llm(self, messages, system_prompt):
+    def _call_llm(self, messages):
+        messages = self._trim_messages(messages)
         for attempt in range(3):
             try:
-                return self.client.models.generate_content(
-                    model="gemini-2.0-flash",
-                    contents=messages,
-                    config=types.GenerateContentConfig(
-                        tools=GEMINI_TOOLS,
-                        system_instruction=system_prompt,
-                        temperature=0.1,
-                        max_output_tokens=2048,
-                        automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                            disable=True
-                        ),
-                    ),
+                response = self.client.chat.completions.create(
+                    model="llama-3.3-70b-versatile",
+                    messages=messages,
+                    tools=TOOL_SCHEMAS,
+                    tool_choice="auto",
+                    temperature=0.1,
+                    max_tokens=2048,
                 )
+                time.sleep(3)
+                return response
             except Exception as exc:
                 if "429" in str(exc) and attempt < 2:
                     time.sleep(4 * (attempt + 1))
                     continue
                 raise
 
+    def _trim_messages(self, messages):
+        if len(messages) <= 7:
+            return messages
+
+        system_message = messages[0]
+        tail = messages[-6:]
+        return [system_message, *tail]
+
+    def _assistant_message_from_response(self, response):
+        message = response.choices[0].message
+        tool_calls = getattr(message, "tool_calls", None) or []
+        payload = {
+            "role": "assistant",
+            "content": getattr(message, "content", None),
+        }
+        if tool_calls:
+            payload["tool_calls"] = [
+                {
+                    "id": tool_call.id,
+                    "type": tool_call.type,
+                    "function": {
+                        "name": tool_call.function.name,
+                        "arguments": tool_call.function.arguments,
+                    },
+                }
+                for tool_call in tool_calls
+            ]
+        return payload
+
     def _extract_final_answer(self, response) -> dict | None:
-        for part in response.candidates[0].content.parts:
-            function_call = getattr(part, "function_call", None)
-            if function_call and function_call.name == "final_answer":
-                return dict(function_call.args)
+        message = response.choices[0].message
+        for tool_call in getattr(message, "tool_calls", None) or []:
+            if tool_call.function.name == "final_answer":
+                return self._parse_tool_arguments(tool_call.function.arguments)
         return None
+
+    def _parse_tool_arguments(self, arguments):
+        if isinstance(arguments, dict):
+            return arguments
+        if arguments in (None, ""):
+            return {}
+        return json.loads(arguments)
 
     def _process_tool_calls(self, response) -> list:
         results = []
-        for part in response.candidates[0].content.parts:
-            function_call = getattr(part, "function_call", None)
-            if not function_call:
-                continue
-
-            tool_name = function_call.name
-            args = dict(function_call.args)
+        message = response.choices[0].message
+        for tool_call in getattr(message, "tool_calls", None) or []:
+            tool_name = tool_call.function.name
+            args = self._parse_tool_arguments(tool_call.function.arguments)
             args_hash = hash(json.dumps(args, sort_keys=True))
             dedup_key = (tool_name, args_hash)
             if dedup_key in self.visited_tools:
                 result = {"error": f"Duplicate call to {tool_name} with same args."}
-                results.append(self._tool_response(tool_name, result))
+                results.append(self._tool_response(tool_call.id, result))
                 continue
             self.visited_tools[dedup_key] = True
 
@@ -227,14 +259,15 @@ INSTRUCTIONS:
             if tool_name == "read_file":
                 self.session.files_read += 1
             self.session.save(update_fields=["total_tool_calls", "files_read"])
-            results.append(self._tool_response(tool_name, result))
+            results.append(self._tool_response(tool_call.id, result))
         return results
 
-    def _tool_response(self, tool_name: str, result: dict):
-        return types.Part.from_function_response(
-            name=tool_name,
-            response=result,
-        )
+    def _tool_response(self, tool_call_id: str, result: dict):
+        return {
+            "role": "tool",
+            "tool_call_id": tool_call_id,
+            "content": json.dumps(result, default=str),
+        }
 
     def _dispatch_tool(self, tool_name: str, args: dict) -> dict:
         session_id = self.session.id
@@ -256,14 +289,16 @@ INSTRUCTIONS:
 
     def _persist_final_answer(self, final: dict) -> None:
         self.session.final_answer = final.get("answer", "")
-        self.session.answer_confidence = final.get("confidence", ResearchSession.Confidence.UNKNOWN)
+        self.session.answer_confidence = final.get(
+            "confidence", ResearchSession.Confidence.UNKNOWN
+        )
         self.session.primary_references = final.get("references", [])
         self.session.save(
             update_fields=["final_answer", "answer_confidence", "primary_references"]
         )
 
     def _check_budget(self, messages) -> None:
-        approx_tokens = sum(len(str(message)) // 4 for message in messages)
+        approx_tokens = sum(len(json.dumps(message, default=str)) // 4 for message in messages)
         self.session.prompt_tokens_used = approx_tokens
         self.session.save(update_fields=["prompt_tokens_used"])
         if approx_tokens > self.TOKEN_BUDGET:
@@ -271,22 +306,19 @@ INSTRUCTIONS:
         if approx_tokens > self.SOFT_WARNING:
             self._soft_warning_injected = True
 
-    def _force_summarize(self, messages, system_prompt) -> str:
+    def _force_summarize(self, messages) -> str:
+        messages = self._trim_messages(messages)
         messages.append(
-            types.Content(
-                role="user",
-                parts=[
-                    types.Part.from_text(
-                        text=(
-                            "[SYSTEM] You have reached the step limit. Based on everything found so far, "
-                            "call final_answer immediately with your best answer. Do not make more "
-                            "exploratory tool calls."
-                        )
-                    )
-                ],
-            )
+            {
+                "role": "user",
+                "content": (
+                    "[SYSTEM] You have reached the step limit. Based on everything found so far, "
+                    "call final_answer immediately with your best answer. Do not make more "
+                    "exploratory tool calls."
+                ),
+            }
         )
-        response = self._call_llm(messages, system_prompt)
+        response = self._call_llm(messages)
         final = self._extract_final_answer(response)
         if final:
             final["confidence"] = final.get("confidence") or ResearchSession.Confidence.LOW

@@ -116,6 +116,7 @@ def log_tool_call(
     error="",
 ) -> None:
     """Persist a tool invocation log row."""
+    input_args = input_args or {}
     session = _get_session(session_id)
     full_output = output_full or output_summary
     ToolCallLog.objects.create(

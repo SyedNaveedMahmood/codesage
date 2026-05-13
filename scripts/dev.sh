@@ -43,6 +43,45 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
 PY
 }
 
+wait_for_django() {
+  log "Waiting for Django on http://$HOST:$PORT/"
+  for _ in {1..60}; do
+    if ! kill -0 "$DJANGO_PID" >/dev/null 2>&1; then
+      echo "Django server exited before it became ready. See $LOG_FILE for details." >&2
+      return 1
+    fi
+
+    if python - "$HOST" "$PORT" <<'PY'
+import http.client
+import sys
+
+host = sys.argv[1]
+port = int(sys.argv[2])
+
+try:
+    conn = http.client.HTTPConnection(host, port, timeout=1)
+    conn.request("GET", "/api/")
+    response = conn.getresponse()
+    sys.exit(0 if 200 <= response.status < 500 else 1)
+except OSError:
+    sys.exit(1)
+finally:
+    try:
+        conn.close()
+    except Exception:
+        pass
+PY
+    then
+      return 0
+    fi
+
+    sleep 1
+  done
+
+  echo "Django did not become ready on http://$HOST:$PORT/ in time. See $LOG_FILE for details." >&2
+  return 1
+}
+
 ensure_port_available() {
   if port_in_use; then
     cat >&2 <<EOF
@@ -174,15 +213,10 @@ celery -A codesage worker -l info &
 CELERY_PID=$!
 
 log "Starting Django server"
-python manage.py runserver "$HOST:$PORT" &
+python manage.py runserver --noreload "$HOST:$PORT" &
 DJANGO_PID=$!
 
-sleep 3
-
-if ! kill -0 "$DJANGO_PID" >/dev/null 2>&1; then
-  echo "Django server failed to start. See $LOG_FILE for details." >&2
-  exit 1
-fi
+wait_for_django
 
 if [ "$MODE" = "seed" ]; then
   log "Running seed script"

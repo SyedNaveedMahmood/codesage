@@ -2,7 +2,7 @@ django>=5.0,<6.0
 djangorestframework
 celery[redis]
 redis
-google-genai
+groq
 PyGithub
 gitpython
 python-decouple

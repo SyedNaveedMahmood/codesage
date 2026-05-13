@@ -87,6 +87,9 @@ def main():
         elif result["status"] == "failed":
             print(f"Error: {result.get('error_message')}")
 
+        if index < len(SESSIONS):
+            time.sleep(10)
+
     print("\nSeed complete. Visit http://localhost:8000/admin/ to browse data.")
 
 

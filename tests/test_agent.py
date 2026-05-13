@@ -69,20 +69,43 @@ def test_persist_final_answer(session):
     assert session.primary_references[0]["file_path"] == "app/core.py"
 
 
+def test_trim_messages_keeps_system_prompt_and_last_six_messages(session):
+    agent = ResearchAgent(session)
+    messages = [{"role": "system", "content": "system"}] + [
+        {"role": "user", "content": f"message-{index}"} for index in range(1, 10)
+    ]
+
+    trimmed = agent._trim_messages(messages)
+
+    assert len(trimmed) == 7
+    assert trimmed[0]["role"] == "system"
+    assert [message["content"] for message in trimmed[1:]] == [
+        "message-4",
+        "message-5",
+        "message-6",
+        "message-7",
+        "message-8",
+        "message-9",
+    ]
+
+
 def test_run_returns_final_answer_after_minimum_tool_calls(tmp_path: Path, session):
     session.total_tool_calls = 2
     session.save(update_fields=["total_tool_calls"])
-    function_call = Mock()
-    function_call.name = "final_answer"
-    function_call.args = {
+    tool_call = Mock()
+    tool_call.id = "call-1"
+    tool_call.type = "function"
+    tool_call.function.name = "final_answer"
+    tool_call.function.arguments = {
         "answer": "Final answer",
         "confidence": "medium",
         "references": [],
     }
-    part = Mock()
-    part.function_call = function_call
+    message = Mock()
+    message.tool_calls = [tool_call]
+    message.content = None
     response = Mock()
-    response.candidates = [Mock(content=Mock(parts=[part]))]
+    response.choices = [Mock(message=message)]
 
     with patch("agent.core.GitHubClient.clone_or_refresh", return_value=tmp_path), patch.object(
         ResearchAgent,
@@ -98,17 +121,20 @@ def test_run_returns_final_answer_after_minimum_tool_calls(tmp_path: Path, sessi
 
 
 def test_run_rejects_final_answer_before_two_tool_calls(tmp_path: Path, session):
-    function_call = Mock()
-    function_call.name = "final_answer"
-    function_call.args = {
+    tool_call = Mock()
+    tool_call.id = "call-1"
+    tool_call.type = "function"
+    tool_call.function.name = "final_answer"
+    tool_call.function.arguments = {
         "answer": "Too early",
         "confidence": "low",
         "references": [],
     }
-    part = Mock()
-    part.function_call = function_call
+    message = Mock()
+    message.tool_calls = [tool_call]
+    message.content = None
     response = Mock()
-    response.candidates = [Mock(content=Mock(parts=[part]))]
+    response.choices = [Mock(message=message)]
 
     with patch("agent.core.GitHubClient.clone_or_refresh", return_value=tmp_path), patch.object(
         ResearchAgent,
