@@ -7,7 +7,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "codesage.settings")
 import django
 from django.apps import apps
 from django.conf import settings
-from groq import Groq
+from openai import OpenAI
 
 if not apps.ready:
     django.setup()
@@ -46,7 +46,10 @@ class ResearchAgent:
         self.visited_tools = {}
         self.step = 0
         self._soft_warning_injected = False
-        self.client = Groq(api_key=settings.GROQ_API_KEY)
+        self.client = OpenAI(
+            api_key=settings.OPENROUTER_API_KEY,
+            base_url="https://openrouter.ai/api/v1",
+        )
 
     def run(self) -> str:
         """Main agentic loop. Called by the Celery task."""
@@ -158,7 +161,7 @@ INSTRUCTIONS:
         for attempt in range(3):
             try:
                 response = self.client.chat.completions.create(
-                    model="llama-3.3-70b-versatile",
+                    model="meta-llama/llama-3.3-70b-instruct:free",
                     messages=messages,
                     tools=TOOL_SCHEMAS,
                     tool_choice="auto",
