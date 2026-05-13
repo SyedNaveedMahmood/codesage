@@ -146,7 +146,7 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 20,
 }
 
-GROQ_API_KEY = config('GROQ_API_KEY')
+OPENROUTER_API_KEY = config('OPENROUTER_API_KEY')
 GITHUB_TOKEN = config('GITHUB_TOKEN', default='')
 REPO_CLONE_DIR = config('REPO_CLONE_DIR', default='/tmp/codesage_repos')
 MAX_AGENT_STEPS = config('MAX_AGENT_STEPS', default=25, cast=int)
